@@ -436,8 +436,14 @@ export class OfficeScene {
 
   start(onFrame?: () => void) {
     this.onFrameCallback = onFrame;
+    let rafId: number | null = null;
+
     const tick = () => {
-      requestAnimationFrame(tick);
+      if (document.hidden) {
+        rafId = null;
+        return;
+      }
+      rafId = requestAnimationFrame(tick);
       const dt = Math.min(this.clock.getDelta(), 0.05);
       const elapsed = this.clock.elapsedTime;
 
@@ -454,7 +460,15 @@ export class OfficeScene {
       this.renderer.render(this.scene, this.camera);
       this.onFrameCallback?.();
     };
-    tick();
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && rafId === null) {
+        this.clock.getDelta(); // reset delta so hidden time doesn't cause a jump
+        rafId = requestAnimationFrame(tick);
+      }
+    });
+
+    rafId = requestAnimationFrame(tick);
   }
 
   private handleResize = () => {

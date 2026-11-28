@@ -1,13 +1,13 @@
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State};
@@ -47,8 +47,9 @@ pub struct SharedFlags {
     pub do_not_disturb: AtomicBool,
     pub auto_hide_idle: AtomicBool,
     pub ai_roast: AtomicBool,
+    pub roast_in_flight: AtomicBool,
     pub activity_epoch: AtomicU64,
-    pub active_runs: Mutex<HashSet<String>>,
+    pub active_runs: Mutex<HashMap<String, Instant>>,
 }
 
 impl Default for SharedFlags {
@@ -58,8 +59,9 @@ impl Default for SharedFlags {
             do_not_disturb: AtomicBool::new(false),
             auto_hide_idle: AtomicBool::new(true),
             ai_roast: AtomicBool::new(false),
+            roast_in_flight: AtomicBool::new(false),
             activity_epoch: AtomicU64::new(0),
-            active_runs: Mutex::new(HashSet::new()),
+            active_runs: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -77,7 +79,7 @@ fn get_events_path() -> String {
 #[tauri::command]
 fn request_roast(app: AppHandle, speaker: String, context: String, state: State<'_, Arc<SharedFlags>>) {
     if state.ai_roast.load(Ordering::Relaxed) {
-        spawn_mini_roast(app, speaker, context);
+        spawn_mini_roast(app, Arc::clone(&state), speaker, context);
     }
 }
 
@@ -128,11 +130,22 @@ fn run_hidden_command(program: &str, args: &[&str], path_env: Option<&str>, stri
     cmd.output().ok().filter(|o| o.status.success())
 }
 
-fn spawn_mini_roast(app: AppHandle, speaker: String, context: String) {
+fn spawn_mini_roast(app: AppHandle, flags: Arc<SharedFlags>, speaker: String, context: String) {
+    // Allow at most 1 concurrent roast CLI process so rapid events never pile up
+    if flags
+        .roast_in_flight
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+
+    let safe_context: String = context.chars().take(180).collect();
+
     std::thread::spawn(move || {
         let prompt = format!(
             "You are a coworker in 'The Office' TV show. Write ONE short, dry, sarcastic workplace quip (max 14 words, no quotes, no markdown) reacting to: {}",
-            context
+            safe_context
         );
 
         #[cfg(not(target_os = "windows"))]
@@ -185,6 +198,7 @@ fn spawn_mini_roast(app: AppHandle, speaker: String, context: String) {
                 );
             }
         }
+        flags.roast_in_flight.store(false, Ordering::SeqCst);
     });
 }
 
@@ -265,17 +279,30 @@ fn handle_incoming_event(app: &AppHandle, flags: &Arc<SharedFlags>, ev: OfficeEv
     let status_upper = ev.status.clone().unwrap_or_default().to_uppercase();
     let is_final = stage_lower == "final";
 
-    // Track concurrent runs so we only auto-hide once ALL active runs finish
+    // Track concurrent runs (auto-expiring stale runs > 30m so killed CLIs never leak)
+    let now = Instant::now();
+    let stale_cutoff = Duration::from_secs(30 * 60);
     let all_done = if let Ok(mut runs) = flags.active_runs.lock() {
+        runs.retain(|_, started| now.duration_since(*started) < stale_cutoff);
         if is_final {
             runs.remove(&run_key);
         } else {
-            runs.insert(run_key.clone());
+            runs.insert(run_key.clone(), now);
         }
         runs.is_empty()
     } else {
         is_final
     };
+
+    // Rotate office-events.jsonl when idle and > 256 KB so disk usage never grows unbounded
+    if is_final && all_done {
+        let path = events_file_path();
+        if let Ok(meta) = fs::metadata(&path) {
+            if meta.len() > 256 * 1024 {
+                let _ = fs::write(&path, "");
+            }
+        }
+    }
 
     // Auto-summon window without stealing focus when real agent work starts
     if flags.auto_summon.load(Ordering::Relaxed) && !flags.do_not_disturb.load(Ordering::Relaxed) {
@@ -302,7 +329,7 @@ fn handle_incoming_event(app: &AppHandle, flags: &Arc<SharedFlags>, ev: OfficeEv
             .summary
             .clone()
             .unwrap_or_else(|| format!("stage {} ended with {}", ev.stage, status_upper));
-        spawn_mini_roast(app.clone(), speaker, summary);
+        spawn_mini_roast(app.clone(), Arc::clone(flags), speaker, summary);
     }
 
     // Auto-hide 12s after the final event completes (if no new work started)

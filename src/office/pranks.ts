@@ -45,6 +45,24 @@ interface CoffeePuddle {
   maxLife: number;
 }
 
+const MAX_PAPERS = 60;
+const MAX_SMOKES = 30;
+const MAX_ZZZS = 16;
+
+function disposeObject(obj: THREE.Object3D) {
+  obj.traverse((child) => {
+    if (child instanceof THREE.Mesh) {
+      child.geometry?.dispose();
+      const mat = child.material;
+      if (Array.isArray(mat)) {
+        mat.forEach((m) => m.dispose());
+      } else if (mat) {
+        mat.dispose();
+      }
+    }
+  });
+}
+
 export class PrankFX {
   private group = new THREE.Group();
   private folders: FlyingFolder[] = [];
@@ -102,13 +120,14 @@ export class PrankFX {
   }
 
   private spawnPaperBurst(origin: THREE.Vector3) {
-    const geo = new THREE.PlaneGeometry(0.18, 0.24);
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      side: THREE.DoubleSide,
-      roughness: 0.8,
-    });
-    for (let i = 0; i < 14; i++) {
+    const count = Math.min(14, Math.max(0, MAX_PAPERS - this.papers.length));
+    for (let i = 0; i < count; i++) {
+      const geo = new THREE.PlaneGeometry(0.18, 0.24);
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        side: THREE.DoubleSide,
+        roughness: 0.8,
+      });
       const m = new THREE.Mesh(geo, mat);
       m.position.copy(origin);
       this.group.add(m);
@@ -132,8 +151,9 @@ export class PrankFX {
   /** Colorful confetti cannon burst on DONE! */
   spawnConfetti(origin: THREE.Vector3) {
     const colors = [0xf59e0b, 0x38bdf8, 0x22c55e, 0xec4899, 0xa855f7, 0xfef08a];
-    const geo = new THREE.PlaneGeometry(0.13, 0.13);
-    for (let i = 0; i < 28; i++) {
+    const count = Math.min(28, Math.max(0, MAX_PAPERS - this.papers.length));
+    for (let i = 0; i < count; i++) {
+      const geo = new THREE.PlaneGeometry(0.13, 0.13);
       const mat = new THREE.MeshStandardMaterial({
         color: colors[i % colors.length],
         side: THREE.DoubleSide,
@@ -193,6 +213,7 @@ export class PrankFX {
     const g = this.jelloMeshes.get(agentKey);
     if (g) {
       this.group.remove(g);
+      disposeObject(g);
       this.jelloMeshes.delete(agentKey);
     }
   }
@@ -219,6 +240,7 @@ export class PrankFX {
     const m = this.stickyMeshes.get(agentKey);
     if (m) {
       this.group.remove(m);
+      disposeObject(m);
       this.stickyMeshes.delete(agentKey);
     }
   }
@@ -290,6 +312,7 @@ export class PrankFX {
       f.progress += dt / f.duration;
       if (f.progress >= 1) {
         this.group.remove(f.mesh);
+        disposeObject(f.mesh);
         f.onImpact();
         this.folders.splice(i, 1);
       } else {
@@ -307,6 +330,7 @@ export class PrankFX {
       p.life -= dt;
       if (p.life <= 0) {
         this.group.remove(p.mesh);
+        disposeObject(p.mesh);
         this.papers.splice(i, 1);
       } else {
         p.vel.y -= 3.2 * dt;
@@ -335,6 +359,7 @@ export class PrankFX {
       c.life -= dt;
       if (c.life <= 0) {
         this.group.remove(c.mesh);
+        disposeObject(c.mesh);
         this.puddles.splice(i, 1);
       } else {
         const grown = Math.min(1, (c.maxLife - c.life) * 3.5);
@@ -348,7 +373,7 @@ export class PrankFX {
     if (this.napTimer > 0) {
       this.napTimer -= dt;
       this.napSpawnAccum += dt;
-      if (this.napSpawnAccum > 0.55) {
+      if (this.napSpawnAccum > 0.55 && this.zzzs.length < MAX_ZZZS) {
         this.napSpawnAccum = 0;
         const zMesh = new THREE.Mesh(
           new THREE.BoxGeometry(0.14, 0.14, 0.14),
@@ -378,6 +403,7 @@ export class PrankFX {
       z.life -= dt;
       if (z.life <= 0) {
         this.group.remove(z.mesh);
+        disposeObject(z.mesh);
         this.zzzs.splice(i, 1);
       } else {
         z.mesh.position.y += z.velY * dt;
@@ -394,7 +420,7 @@ export class PrankFX {
       this.fireDrillTimer -= dt;
       this.alarmLight.intensity = 2.6 + Math.sin(elapsed * 16) * 2.2;
       this.smokeSpawnAccum += dt;
-      if (this.smokeSpawnAccum > 0.14) {
+      if (this.smokeSpawnAccum > 0.14 && this.smokes.length < MAX_SMOKES) {
         this.smokeSpawnAccum = 0;
         const puff = new THREE.Mesh(
           new THREE.DodecahedronGeometry(0.16, 0),
@@ -427,6 +453,7 @@ export class PrankFX {
       s.life -= dt;
       if (s.life <= 0) {
         this.group.remove(s.mesh);
+        disposeObject(s.mesh);
         this.smokes.splice(i, 1);
       } else {
         s.mesh.position.addScaledVector(s.vel, dt);
@@ -442,6 +469,7 @@ export class PrankFX {
       a.t += dt;
       if (a.t >= a.duration) {
         this.group.remove(a.mesh);
+        disposeObject(a.mesh);
         this.airplanes.splice(i, 1);
       } else {
         const angle = a.t * 2.4;
