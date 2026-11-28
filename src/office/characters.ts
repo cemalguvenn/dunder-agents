@@ -153,7 +153,10 @@ export function createCharacterRig(key: AgentKey): CharacterRig {
   hitMesh.userData.agentKey = key;
   root.add(hitMesh);
 
-  const homePos = new THREE.Vector3(profile.deskPos[0], 0, profile.deskPos[1] + 0.55);
+  const isArtist = key === "banana" || key === "luna";
+  const homePos = isArtist
+    ? new THREE.Vector3(profile.deskPos[0] + 0.42, 0, profile.deskPos[1])
+    : new THREE.Vector3(profile.deskPos[0], 0, profile.deskPos[1] + 0.55);
   root.position.copy(homePos);
   root.rotation.y = profile.deskFacing;
 

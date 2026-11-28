@@ -136,7 +136,12 @@ export class OfficeStateMachine {
 
   private returnHome(key: AgentKey, status: AgentRuntimeState["status"] = "idle") {
     const p = AGENT_PROFILES[key];
-    this.moveAgent(key, p.deskPos[0], p.deskPos[1] + 0.55, p.deskFacing, status);
+    const rig = this.scene.characters.get(key);
+    if (rig) {
+      this.moveAgent(key, rig.homePos.x, rig.homePos.z, p.deskFacing, status);
+    } else {
+      this.moveAgent(key, p.deskPos[0], p.deskPos[1] + 0.55, p.deskFacing, status);
+    }
   }
 
   private triggerJimStare(key: AgentKey, durationMs = 2800) {

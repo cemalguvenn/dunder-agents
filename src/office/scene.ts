@@ -185,10 +185,10 @@ export class OfficeScene {
     winFrame.position.set(-5.02, 1.35, 1.1);
     diorama.add(winFrame);
 
-    // Build desks for every character
+    // Build desks & design easels for every character
     (Object.values(AGENT_PROFILES)).forEach((p) => {
-      if (p.key === "banana") {
-        this.buildDesignEasel(diorama, p.deskPos[0], p.deskPos[1]);
+      if (p.key === "banana" || p.key === "luna") {
+        this.buildDesignEasel(diorama, p.deskPos[0], p.deskPos[1], p.accentHex);
       } else {
         this.buildDesk(diorama, p.deskPos[0], p.deskPos[1], p.accentHex, p.key === "opus" || p.key === "neon");
       }
@@ -283,17 +283,30 @@ export class OfficeScene {
     parent.add(g);
   }
 
-  private buildDesignEasel(parent: THREE.Group, x: number, z: number) {
+  private buildDesignEasel(parent: THREE.Group, x: number, z: number, accentHex: string) {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     const wood = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.8 });
     const canvas = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 0.72, 0.6),
+      new THREE.BoxGeometry(0.08, 0.72, 0.62),
       new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.6 })
     );
     canvas.position.set(-0.2, 1.05, 0);
     canvas.rotation.z = -0.15;
     g.add(canvas);
+
+    // Paint swatch on the easel facing the artist (+X side)
+    const swatch = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.42, 0.42),
+      new THREE.MeshStandardMaterial({
+        color: new THREE.Color(accentHex),
+        emissive: new THREE.Color(accentHex),
+        emissiveIntensity: 0.25,
+      })
+    );
+    swatch.position.set(-0.15, 1.06, 0);
+    swatch.rotation.y = Math.PI / 2;
+    g.add(swatch);
 
     const leg = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.15, 0.07), wood);
     leg.position.set(-0.28, 0.57, 0);

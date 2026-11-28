@@ -1,5 +1,7 @@
 # Dunder Agents ☕📄
 
+![Dunder Agents — 2.5D The Office AI Agent Visualizer](assets/dunder-agents-banner.png)
+
 > *"I declare... DELEGATION!"*
 
 **Dunder Agents** is a lightweight, native **2.5D isometric desktop overlay** (built with **Rust / Tauri v2 + Three.js**) inspired by *The Office*. Instead of staring at background terminal logs while your AI coding agents (**Claude**, **Codex**, and **Antigravity / Gemini**) work, watch them run around a tiny floating Scranton-style office — throwing review folders, putting staplers in Jell-O, surviving verify fire drills, and staring deadpan into the camera.

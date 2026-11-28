@@ -6,7 +6,8 @@ export type AgentKey =
   | "astra"
   | "hydrogen"
   | "sonnet"
-  | "banana";
+  | "banana"
+  | "luna";
 
 export type AgentFamily = "claude" | "agy" | "codex";
 
@@ -106,7 +107,7 @@ export const AGENT_PROFILES: Record<AgentKey, AgentProfile> = {
     skinColor: 0xf2c9a0,
     accentHex: "#e07a5f",
     deskPos: [-3.3, -2.5],
-    deskFacing: 0,
+    deskFacing: Math.PI,
     personality: "Confident architect with a 'World's Best Orchestrator' mug.",
   },
   neon: {
@@ -120,7 +121,7 @@ export const AGENT_PROFILES: Record<AgentKey, AgentProfile> = {
     skinColor: 0xf1c29b,
     accentHex: "#38bdf8",
     deskPos: [3.2, -2.5],
-    deskFacing: 0,
+    deskFacing: Math.PI,
     personality: "Sharp systems lead who loves clean specs and side-eyeing the camera.",
   },
   sol: {
@@ -134,7 +135,7 @@ export const AGENT_PROFILES: Record<AgentKey, AgentProfile> = {
     skinColor: 0xf3cbb0,
     accentHex: "#eab308",
     deskPos: [-2.1, 0.7],
-    deskFacing: 0,
+    deskFacing: Math.PI,
     personality: "Relentless workhorse. Types at 180 WPM. Takes beets and unit tests very seriously.",
   },
   carbon: {
@@ -148,7 +149,7 @@ export const AGENT_PROFILES: Record<AgentKey, AgentProfile> = {
     skinColor: 0xe6b89c,
     accentHex: "#a855f7",
     deskPos: [2.1, 0.7],
-    deskFacing: 0,
+    deskFacing: Math.PI,
     personality: "Finds the one NaN edge case you prayed nobody would test.",
   },
   astra: {
@@ -196,16 +197,30 @@ export const AGENT_PROFILES: Record<AgentKey, AgentProfile> = {
   banana: {
     key: "banana",
     displayName: "Nano Banana",
-    roleTitle: "Creative & Sprites Studio",
+    roleTitle: "Creative Studio (Gemini Image)",
     family: "agy",
     shirtColor: 0xfacc15,
     tieColor: 0x7e22ce,
     hairColor: 0x2d1b4e,
     skinColor: 0xf2c6a0,
     accentHex: "#facc15",
-    deskPos: [-4.0, 1.8],
-    deskFacing: Math.PI / 2,
-    personality: "Draws mockups at the easel and judges your CSS color choices.",
+    deskPos: [-4.1, 1.35],
+    deskFacing: -Math.PI / 2,
+    personality: "Paints mockups at the easel and judges your CSS color choices.",
+  },
+  luna: {
+    key: "luna",
+    displayName: "Luna",
+    roleTitle: "Illustration Studio (Codex Image)",
+    family: "codex",
+    shirtColor: 0x818cf8,
+    tieColor: 0x312e81,
+    hairColor: 0x1e1b4b,
+    skinColor: 0xf4d2b8,
+    accentHex: "#818cf8",
+    deskPos: [-4.1, 2.65],
+    deskFacing: -Math.PI / 2,
+    personality: "Codex's visual artist. Paints banners side-by-side with Nano Banana.",
   },
 };
 
@@ -218,7 +233,8 @@ export function resolveAgentKey(agent?: string, model?: string): AgentKey {
   if (m.includes("neon")) return "neon";
   if (m.includes("carbon")) return "carbon";
   if (m.includes("hydrogen")) return "hydrogen";
-  if (m.includes("banana") || m.includes("luna")) return "banana";
+  if (m.includes("banana")) return "banana";
+  if (m.includes("luna")) return "luna";
   if (m.includes("astra")) return "astra";
   if (m.includes("sol")) return "sol";
 
