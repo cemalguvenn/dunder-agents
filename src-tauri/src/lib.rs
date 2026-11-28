@@ -107,6 +107,14 @@ fn summon_window_non_activating(app: &AppHandle) {
             position_bottom_right(&win);
             let _ = win.show();
         }
+        let _ = app.emit("office-visible", true);
+    }
+}
+
+fn hide_window_cleanly(app: &AppHandle) {
+    let _ = app.emit("office-visible", false);
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.hide();
     }
 }
 
@@ -230,7 +238,9 @@ fn start_events_watcher(app: AppHandle, flags: Arc<SharedFlags>) {
         }
 
         loop {
-            match rx.recv_timeout(Duration::from_millis(650)) {
+            // Pure event-driven sleep (0% CPU) via OS FSEvents / ReadDirectoryChangesW,
+            // with a gentle 5s fallback check in case of atomic file replacement.
+            match rx.recv_timeout(Duration::from_secs(5)) {
                 Ok(Ok(ev)) => {
                     if !matches!(ev.kind, EventKind::Modify(_) | EventKind::Create(_)) {
                         continue;
@@ -347,9 +357,7 @@ fn handle_incoming_event(app: &AppHandle, flags: &Arc<SharedFlags>, ev: OfficeEv
                 && flags_clone.activity_epoch.load(Ordering::SeqCst) == epoch
                 && flags_clone.auto_hide_idle.load(Ordering::Relaxed)
             {
-                if let Some(win) = app_clone.get_webview_window("main") {
-                    let _ = win.hide();
-                }
+                hide_window_cleanly(&app_clone);
             }
         });
     }
@@ -416,10 +424,9 @@ fn setup_tray(app: &tauri::App, flags: Arc<SharedFlags>) -> tauri::Result<()> {
                 let app = tray.app_handle();
                 if let Some(win) = app.get_webview_window("main") {
                     if win.is_visible().unwrap_or(false) {
-                        let _ = win.hide();
+                        hide_window_cleanly(app);
                     } else {
-                        position_bottom_right(&win);
-                        let _ = win.show();
+                        summon_window_non_activating(app);
                     }
                 }
             }
@@ -428,10 +435,9 @@ fn setup_tray(app: &tauri::App, flags: Arc<SharedFlags>) -> tauri::Result<()> {
             "toggle" => {
                 if let Some(win) = app.get_webview_window("main") {
                     if win.is_visible().unwrap_or(false) {
-                        let _ = win.hide();
+                        hide_window_cleanly(app);
                     } else {
-                        position_bottom_right(&win);
-                        let _ = win.show();
+                        summon_window_non_activating(app);
                     }
                 }
             }

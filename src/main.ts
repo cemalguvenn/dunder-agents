@@ -65,6 +65,7 @@ async function bootstrap() {
       await syncTauriWindow("set_ai_roast", { enabled: settings.aiRoastEnabled });
     },
     onHideWindow: async () => {
+      scene.setPaused(true);
       if (isTauri()) {
         const { getCurrentWindow } = await import("@tauri-apps/api/window");
         await getCurrentWindow().hide();
@@ -88,6 +89,9 @@ async function bootstrap() {
     });
     await listen<{ speaker: string; line: string }>("roast-line", (event) => {
       sm.handleRoastLine(event.payload.speaker, event.payload.line);
+    });
+    await listen<boolean>("office-visible", (event) => {
+      scene.setPaused(!event.payload);
     });
   }
 

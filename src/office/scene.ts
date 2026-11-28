@@ -29,6 +29,9 @@ export class OfficeScene {
   private onSelectAgent: (key: AgentKey | null) => void;
   private onFrameCallback?: () => void;
   private frustumSize = 10.6;
+  private paused = false;
+  private rafId: number | null = null;
+  private tickFn: (() => void) | null = null;
 
   constructor(host: HTMLElement, onSelectAgent: (key: AgentKey | null) => void) {
     this.host = host;
@@ -434,16 +437,28 @@ export class OfficeScene {
     };
   }
 
+  setPaused(paused: boolean) {
+    this.paused = paused;
+    if (paused) {
+      if (this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+    } else if (this.rafId === null && this.tickFn) {
+      this.clock.getDelta();
+      this.rafId = requestAnimationFrame(this.tickFn);
+    }
+  }
+
   start(onFrame?: () => void) {
     this.onFrameCallback = onFrame;
-    let rafId: number | null = null;
 
     const tick = () => {
-      if (document.hidden) {
-        rafId = null;
+      if (this.paused || document.hidden) {
+        this.rafId = null;
         return;
       }
-      rafId = requestAnimationFrame(tick);
+      this.rafId = requestAnimationFrame(tick);
       const dt = Math.min(this.clock.getDelta(), 0.05);
       const elapsed = this.clock.elapsedTime;
 
@@ -461,14 +476,16 @@ export class OfficeScene {
       this.onFrameCallback?.();
     };
 
+    this.tickFn = tick;
+
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && rafId === null) {
-        this.clock.getDelta(); // reset delta so hidden time doesn't cause a jump
-        rafId = requestAnimationFrame(tick);
+      if (!document.hidden && !this.paused && this.rafId === null) {
+        this.clock.getDelta();
+        this.rafId = requestAnimationFrame(tick);
       }
     });
 
-    rafId = requestAnimationFrame(tick);
+    this.rafId = requestAnimationFrame(tick);
   }
 
   private handleResize = () => {
