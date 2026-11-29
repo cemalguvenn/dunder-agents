@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -210,14 +210,26 @@ fn spawn_mini_roast(app: AppHandle, flags: Arc<SharedFlags>, speaker: String, co
     });
 }
 
-fn start_events_watcher(app: AppHandle, flags: Arc<SharedFlags>) {
-    let path = events_file_path();
+fn ensure_events_file(path: &Path) {
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
     if !path.exists() {
-        let _ = OpenOptions::new().create(true).append(true).open(&path);
+        let _ = OpenOptions::new().create(true).append(true).open(path);
     }
+}
+
+fn parse_event_line(line: &str) -> Option<OfficeEvent> {
+    let trimmed = line.trim().trim_start_matches('\u{feff}');
+    if trimmed.is_empty() {
+        return None;
+    }
+    serde_json::from_str::<OfficeEvent>(trimmed).ok()
+}
+
+fn start_events_watcher(app: AppHandle, flags: Arc<SharedFlags>) {
+    let path = events_file_path();
+    ensure_events_file(&path);
 
     std::thread::spawn(move || {
         let mut offset: u64 = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
@@ -268,11 +280,8 @@ fn start_events_watcher(app: AppHandle, flags: Arc<SharedFlags>) {
                             break;
                         }
                         offset += bytes as u64;
-                        let trimmed = line.trim();
-                        if !trimmed.is_empty() {
-                            if let Ok(parsed) = serde_json::from_str::<OfficeEvent>(trimmed) {
-                                handle_incoming_event(&app, &flags, parsed);
-                            }
+                        if let Some(parsed) = parse_event_line(&line) {
+                            handle_incoming_event(&app, &flags, parsed);
                         }
                         line.clear();
                     }
@@ -484,4 +493,45 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running Dunder Agents");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn events_file_path_uses_home_dir() {
+        let path = events_file_path();
+        let expected_home = dirs::home_dir().expect("home_dir should resolve on Windows/macOS");
+        assert_eq!(
+            path,
+            expected_home.join(".external-agent").join("office-events.jsonl")
+        );
+    }
+
+    #[test]
+    fn ensure_events_file_creates_missing_folder_and_file() {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("test-events-dir");
+        let _ = fs::remove_dir_all(&base);
+
+        let file_path = base.join(".external-agent").join("office-events.jsonl");
+        assert!(!file_path.exists());
+
+        ensure_events_file(&file_path);
+
+        assert!(file_path.parent().unwrap().is_dir());
+        assert!(file_path.is_file());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn parse_event_line_handles_utf8_bom() {
+        let bom_line = "\u{feff}{\"stage\":\"review\",\"status\":\"FAIL\",\"summary\":\"BOM test\"}\r\n";
+        let ev = parse_event_line(bom_line).expect("BOM-prefixed JSONL line should parse");
+        assert_eq!(ev.stage, "review");
+        assert_eq!(ev.status.as_deref(), Some("FAIL"));
+    }
 }
