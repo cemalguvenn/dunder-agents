@@ -66,9 +66,50 @@ impl Default for SharedFlags {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+struct PersistedSettings {
+    ai_roast: bool,
+}
+
+impl Default for PersistedSettings {
+    fn default() -> Self {
+        Self { ai_roast: false }
+    }
+}
+
+fn settings_file_path() -> PathBuf {
+    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+    home.join(".external-agent").join("dunder-agents-settings.json")
+}
+
+fn load_persisted_settings() -> PersistedSettings {
+    let path = settings_file_path();
+    fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<PersistedSettings>(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn save_persisted_settings(settings: &PersistedSettings) {
+    let path = settings_file_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(settings) {
+        let _ = fs::write(&path, json);
+    }
+}
+
+#[tauri::command]
+fn get_ai_roast(state: State<'_, Arc<SharedFlags>>) -> bool {
+    state.ai_roast.load(Ordering::Relaxed)
+}
+
 #[tauri::command]
 fn set_ai_roast(enabled: bool, state: State<'_, Arc<SharedFlags>>) {
     state.ai_roast.store(enabled, Ordering::Relaxed);
+    save_persisted_settings(&PersistedSettings { ai_roast: enabled });
 }
 
 #[tauri::command]
@@ -474,11 +515,14 @@ fn setup_tray(app: &tauri::App, flags: Arc<SharedFlags>) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let persisted = load_persisted_settings();
     let flags = Arc::new(SharedFlags::default());
+    flags.ai_roast.store(persisted.ai_roast, Ordering::Relaxed);
 
     tauri::Builder::default()
         .manage(Arc::clone(&flags))
         .invoke_handler(tauri::generate_handler![
+            get_ai_roast,
             set_ai_roast,
             get_events_path,
             request_roast

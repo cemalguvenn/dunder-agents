@@ -10,8 +10,40 @@ export interface BanterResult {
   secondaryLine?: string;
 }
 
+const recentLines: string[] = [];
+const MAX_RECENT_LINES = 18;
+
 function pick<T>(items: T[]): T {
   return items[Math.floor(Math.random() * items.length)];
+}
+
+function pickUnique(items: string[]): string {
+  const fresh = items.filter((line) => !recentLines.includes(line));
+  const pool = fresh.length > 0 ? fresh : items;
+  const chosen = pick(pool);
+  recentLines.push(chosen);
+  if (recentLines.length > MAX_RECENT_LINES) {
+    recentLines.shift();
+  }
+  return chosen;
+}
+
+export interface WorkChatterContext {
+  worker: AgentKey;
+  teaser: AgentKey;
+  reviewer: AgentKey;
+  host: AgentKey;
+  taskName: string;
+  stage: string;
+  files: string[];
+  elapsedSec: number;
+}
+
+function formatDuration(sec: number): string {
+  if (sec < 60) return `${sec}s`;
+  const mins = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return rem >= 15 ? `${mins}m ${rem}s` : `${mins}m`;
 }
 
 export function generateBanter(
@@ -261,5 +293,199 @@ export function generateBanter(
       "Waiting for the next brief...",
       "Did anyone else see the stapler in Jell-O?",
     ]),
+  };
+}
+
+/**
+ * Keeps the working agent narrating their progress during long silent stretches
+ * so the office stays alive with real task context.
+ */
+export function generateWorkProgressBanter(ctx: WorkChatterContext): BanterResult {
+  const { worker, teaser, reviewer, taskName, stage, files, elapsedSec } = ctx;
+  const stageLower = (stage || "implement").toLowerCase();
+  const task = taskName || "this ticket";
+  const fileHint = files.length > 0 ? files[0] : "";
+  const fileSuffix = fileHint ? ` in ${fileHint}` : "";
+  const revName = AGENT_PROFILES[reviewer].displayName;
+  const workerName = AGENT_PROFILES[worker].displayName;
+  const dur = formatDuration(elapsedSec);
+
+  let lines: string[];
+
+  if (stageLower === "review") {
+    lines = [
+      `Still auditing "${task}"${fileSuffix}... reading every single line.`,
+      `Hmm... squinting hard at this diff for "${task}". Something feels fishy.`,
+      `Checking edge cases in "${task}"${fileSuffix}. Nulls can't hide from me.`,
+      `Reviewing "${task}" (${dur} in). Who named this variable?!`,
+      `Cross-checking "${task}" against the spec... almost through the diff.`,
+      `Hold on, tracing a weird branch in "${task}"${fileSuffix}...`,
+    ];
+  } else if (stageLower === "verify") {
+    lines = [
+      `Still waiting on the test suite for "${task}"... come on, stay green.`,
+      `Watching the build logs for "${task}" scroll by (${dur})...`,
+      `Running assertions on "${task}"${fileSuffix}. Don't flake on me now.`,
+      `Server rack is humming loud for "${task}". Almost done verifying!`,
+      `Checking every test case in "${task}"... zero regressions, please.`,
+    ];
+  } else if (stageLower === "fix-1" || stageLower === "fix-2") {
+    lines = [
+      `Patching ${revName}'s review findings in "${task}"${fileSuffix}...`,
+      `Untangling that edge case in "${task}". Almost clean!`,
+      `Okay, fixing the boundary check${fileSuffix}. ${revName} won't catch me twice.`,
+      `Rewriting this block for "${task}" (${dur})... much cleaner now.`,
+      `Squashing the last nitpick in "${task}". Hold my coffee.`,
+    ];
+  } else if (stageLower === "delegate") {
+    lines = [
+      `Reading the brief for "${task}"... mapping out the plan.`,
+      `Breaking "${task}" into clean steps before I touch the code.`,
+      `Scanning the codebase for "${task}"${fileSuffix}...`,
+      `Warming up the keyboard for "${task}". Let's do this right.`,
+    ];
+  } else {
+    // implement (default)
+    lines = [
+      `Deep in "${task}"${fileSuffix}... wiring up the core logic.`,
+      `Still coding "${task}"${fileSuffix}. Don't interrupt the flow state!`,
+      `Refactoring a tricky part of "${task}"... almost clicking into place.`,
+      `Double-checking edge cases for "${task}" so ${revName} can't roast me.`,
+      `Writing tests and cleanup for "${task}"${fileSuffix}...`,
+      `Tracing dependencies for "${task}"... this rabbit hole goes deep.`,
+      `Keep typing, keep shipping... "${task}" is coming together nicely.`,
+    ];
+    if (elapsedSec >= 45) {
+      lines.push(
+        `${dur} into "${task}"${fileSuffix}. The bug is fighting back, but I'm winning.`,
+        `Still grinding on "${task}" (${dur}). Quality takes time, people!`,
+        `Almost done with "${task}"... just one more tiny edge case to nail.`,
+        `If anyone asks, "${task}" is 90% done. (The other 90% is next.)`
+      );
+    }
+  }
+
+  const includeChimeIn = Math.random() < 0.35;
+  const chimeIns = [
+    `Sounds intense, ${workerName}. Need another espresso?`,
+    "Sure, sure. We'll believe it when the tests turn green.",
+    "Taking notes for the documentary crew.",
+    `Blink twice if "${task}" is holding you hostage.`,
+    "Copy that. Keep cooking!",
+  ];
+
+  return {
+    speaker: worker,
+    kind: "normal",
+    prank: "none",
+    line: pickUnique(lines),
+    secondarySpeaker: includeChimeIn ? teaser : undefined,
+    secondaryLine: includeChimeIn ? pickUnique(chimeIns) : undefined,
+  };
+}
+
+/**
+ * Escalating Office-style teasing & banter from coworkers when a task takes a long time.
+ */
+export function generateLongTaskTeaseBanter(ctx: WorkChatterContext): BanterResult {
+  const { worker, teaser, taskName, stage, elapsedSec } = ctx;
+  const workerName = AGENT_PROFILES[worker].displayName;
+  const teaserName = AGENT_PROFILES[teaser].displayName;
+  const task = taskName || "that ticket";
+  const dur = formatDuration(elapsedSec);
+  const stageLower = (stage || "implement").toLowerCase();
+
+  const isLong = elapsedSec >= 55;
+
+  const mediumLines = [
+    `Hey ${workerName}, "${task}" still compiling or are you writing a novel?`,
+    `${dur} on "${task}"... should I order dinner for the office, ${workerName}?`,
+    `Psst... I think ${workerName} is stuck in an infinite loop on "${task}".`,
+    `Just checking in, ${workerName}. Does "${task}" have a sequel?`,
+    `${workerName} has been staring at "${task}" so long the monitor got a tan.`,
+    `Breaking news: ${workerName} is STILL in ${stageLower} on "${task}".`,
+    `Need a hint, ${workerName}, or are you just enjoying the keyboard sounds?`,
+    `I finished two coffees while ${workerName} typed one function for "${task}".`,
+  ];
+
+  const longLines = [
+    `It's been ${dur}, ${workerName}! Even Toby finishes paperwork faster than "${task}"!`,
+    `Should we declare "${task}" a historic landmark? ${workerName} has lived there for ${dur}.`,
+    `*whispers to camera* ${dur} later, ${workerName} is still swearing "${task}" is almost done.`,
+    `Hey ${workerName}, I put a "MISSING" poster up for your PR on "${task}".`,
+    `${dur} on "${task}"?! Blink twice if you accidentally deleted node_modules, ${workerName}.`,
+    `At this rate, ${workerName}, we'll ship "${task}" right after the Dundies.`,
+    `Quick poll: will "${task}" finish before ${workerName}'s tokens expire? (${dur} and counting!)`,
+    `I'm starting a betting pool on when ${workerName} finishes "${task}". Put me down for tomorrow.`,
+  ];
+
+  const comebacks = [
+    `Hey! ${teaserName}, go back to your desk! "${task}" is complicated!`,
+    `Do NOT rush genius, ${teaserName}. I'm almost there!`,
+    `You try fixing "${task}" without breaking five other files, ${teaserName}!`,
+    `Laugh all you want, ${teaserName} — this diff is going to be a masterpiece.`,
+    `*types aggressively* I heard that, ${teaserName}!`,
+    `Almost done! Stop timing me, ${teaserName}!`,
+    `I'm literally one edge case away on "${task}"! Back off!`,
+    `Keep talking, ${teaserName}, and I'm assigning the next review to you.`,
+  ];
+
+  return {
+    speaker: teaser,
+    target: worker,
+    kind: "sarcastic",
+    prank: isLong ? pick(["paper_airplane", "jello_stapler", "jim_stare", "coffee_gossip"]) : "none",
+    line: pickUnique(isLong ? longLines : mediumLines),
+    secondarySpeaker: worker,
+    secondaryLine: pickUnique(comebacks),
+  };
+}
+
+/**
+ * Light ambient office chatter when the window is open and no tasks are running,
+ * so the office never feels dead silent.
+ */
+export function generateIdleOfficeBanter(speaker: AgentKey, partner: AgentKey): BanterResult {
+  const partnerName = AGENT_PROFILES[partner].displayName;
+  const exchanges: Array<[string, string]> = [
+    [
+      `Hey ${partnerName}, did someone move the coffee machine again?`,
+      "Only because Hydrogen drank the whole pot before 9 AM.",
+    ],
+    [
+      "Quiet day in Scranton... suspiciously quiet.",
+      "Don't jinx it, or a 14-file refactor is about to drop.",
+    ],
+    [
+      `${partnerName}, who left a half-eaten beet on the server rack?`,
+      "Do not ask questions you don't want answered.",
+    ],
+    [
+      "Anyone seen my red stapler? I swear it was right here.",
+      "*looks nervously at the breakroom fridge*",
+    ],
+    [
+      `Bet you five tokens the next brief is "just a quick tweak", ${partnerName}.`,
+      "It's NEVER just a quick tweak.",
+    ],
+    [
+      "I just reorganized my desk by latency and priority.",
+      "That's peak Regional Manager energy right there.",
+    ],
+    [
+      `${partnerName}, are we having a Dundies award for "Cleanest Diff" this week?`,
+      "Only if Carbon stops rejecting every PR for a missing null check.",
+    ],
+  ];
+
+  const [first, second] = pick(exchanges);
+  return {
+    speaker,
+    target: partner,
+    kind: "normal",
+    prank: "coffee_gossip",
+    line: first,
+    secondarySpeaker: partner,
+    secondaryLine: second,
   };
 }
